@@ -37,6 +37,12 @@ try {
   for (const name of names) assert.ok((await page.locator('#cartBody').innerText()).includes(name), `Нет в корзине: ${name}`);
   assert.ok(Number(await page.locator('#cartBody .qty span').first().innerText()) >= 2);
   await page.locator('#cart [data-act="order"]').click();
+  assert.equal(await page.locator('#cart.on').count(), 1, 'Нельзя сохранить покупку с неотмеченными товарами');
+  for (const checkbox of await page.locator('#cart input[type="checkbox"]').all()) await checkbox.check();
+  await page.reload();
+  await page.locator('#home [data-go="cart"]').click();
+  for (const checkbox of await page.locator('#cart input[type="checkbox"]').all()) assert.equal(await checkbox.isChecked(), true);
+  await page.locator('#cart [data-act="order"]').click();
   await page.locator('#historyBody .oc').first().click();
   for (const name of names) assert.ok((await page.locator('#orderBody').innerText()).includes(name), `Нет в истории: ${name}`);
   assert.deepEqual(errors, []);

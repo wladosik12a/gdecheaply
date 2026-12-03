@@ -21,6 +21,7 @@ function relevance(name, query) {
 }
 
 window.staticCatalog = {
+  all: products,
   async search({q = '', category = '', store = '', sort = 'default', offset = 0, limit = 40} = {}) {
     const needle = normalize(q);
     const items = (await products()).filter(item =>

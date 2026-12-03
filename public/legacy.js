@@ -212,17 +212,18 @@ const price = (pid, sid) => P[pid - 1].p[sid];
 
 if (!Array.isArray(S.orders) || S.orders.some(o => !o || !Array.isArray(o.items))) S.orders = null;
 if (!Array.isArray(S.cart)) S.cart = [];
-S.cart = S.cart.filter(c => c && P[c.pid - 1] && c.qty > 0).map(c => ({pid: c.pid, qty: Math.floor(c.qty), store: (SM[c.store] && (P[c.pid - 1].real || P[c.pid - 1].p[c.store] != null)) ? c.store : best(c.pid).s.id}));
+S.cart = S.cart.filter(c => c && P[c.pid - 1] && c.qty > 0).map(c => ({pid: c.pid, qty: Math.floor(c.qty), checked: c.checked === true, store: (SM[c.store] && (P[c.pid - 1].real || P[c.pid - 1].p[c.store] != null)) ? c.store : best(c.pid).s.id}));
 if (!S.orders) S.orders = [];
 
 /* ================= Корзина ================= */
 const cartCount = () => S.cart.length;
 const cartSum = () => S.cart.reduce((s, c) => s + price(c.pid, c.store) * c.qty, 0);
+window.setCartChecked = (pid, checked) => { const item = S.cart.find(c => c.pid === pid); if (item) { item.checked = checked; persist(); R.cart(); } };
 function refreshBadges() { const n = cartCount(); $$('.cnt').forEach(el => el.textContent = n || ''); }
 function add(pid, store, n = 1, silent) {
   const it = S.cart.find(c => c.pid === pid);
-  if (it) { it.qty += n; if (store) it.store = store; }
-  else S.cart.push({pid, qty: n, store: store || best(pid).s.id});
+  if (it) { it.qty += n; it.checked = false; if (store) it.store = store; }
+  else S.cart.push({pid, qty: n, checked:false, store: store || best(pid).s.id});
   persist(); refreshBadges();
   $$('.cartbar .cnt').forEach(el => { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); });
   try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
@@ -320,7 +321,7 @@ const R = {
     $$('.locname').forEach(e => e.textContent = allLocs()[S.loc].n);
     $('#homeAvatar').innerHTML = avatarHTML();
     $('#homeStores').innerHTML = STORES.map(s => `<button class="stc" data-go="store" data-arg="${s.id}">${sb(s.id, 'l')}${s.n}</button>`).join('') + '<button class="stc arrow" data-go="stores">→</button>';
-    $('#homeSnacks').innerHTML = SNACKS.map(snackCard).join('');
+    loadHomeCatalog();
   },
   profile() { window.renderReactScreen('profile', {name: userName(), tag: userTag(), avatar: avatarHTML(), themes: themeBlock()}); },
   editprofile() { window.renderReactScreen('editprofile', {name: userName(), avatar: avatarHTML()}); },
@@ -365,7 +366,7 @@ const R = {
     STORECAT = ''; renderStoreGrid(sid, ''); loadStoreProducts(sid, '');
   },
   storeProduct(product) { window.renderReactScreen('storeProduct', {product}); },
-  snacks() { $('#snacksBody').innerHTML = `<div class="grid2">${SNACKS.map(pid => gridCard(pid)).join('')}</div>`; },
+  snacks() { loadSnacks(false); },
   product(a) {
     const o = typeof a === 'object' && a ? a : {pid: +a};
     const pid = o.pid, p = P[pid - 1], off = offers(pid), it = S.cart.find(c => c.pid === pid);
@@ -394,7 +395,7 @@ const R = {
     const saved = S.cart.reduce((a,c) => a + (P[c.pid-1].real ? 0 : (Math.max(...Object.values(P[c.pid-1].p)) - price(c.pid,c.store)) * c.qty), 0);
     const n = Object.keys(byStore).length;
     const totalLabel = entries => entries.every(c=>price(c.pid,c.store)==null) ? 'Цена неизвестна' : rub(entries.reduce((sum,c)=>sum+(price(c.pid,c.store) ?? 0)*c.qty,0))+(entries.some(c=>price(c.pid,c.store)==null)?' + цена неизвестна':'');
-    window.renderReactScreen('cart', {location:allLocs()[S.loc].n,total:totalLabel(S.cart),saved:saved>0?rub(saved):null,count:goods(S.cart.length),storeCount:n+' '+plural(n,'магазине','магазинах','магазинах'),stores:Object.entries(byStore).map(([id])=>({id,name:SM[id].n,logo:STORE_PNG[id],total:totalLabel(S.cart.filter(c=>c.store===id))})),items:S.cart.map(c=>({pid:c.pid,qty:c.qty,storeId:c.store,store:SM[c.store].n,logo:STORE_PNG[c.store],minutes:P[c.pid-1].real ? null : minutes(c.store),name:P[c.pid-1].n,image:pic(P[c.pid-1]),price:rub(price(c.pid,c.store)),total:price(c.pid,c.store)==null?'Цена неизвестна':rub(price(c.pid,c.store)*c.qty)}))});
+    window.renderReactScreen('cart', {location:allLocs()[S.loc].n,total:totalLabel(S.cart),saved:saved>0?rub(saved):null,count:goods(S.cart.length),storeCount:n+' '+plural(n,'магазине','магазинах','магазинах'),stores:Object.entries(byStore).map(([id])=>({id,name:SM[id].n,logo:STORE_PNG[id],total:totalLabel(S.cart.filter(c=>c.store===id))})),items:S.cart.map(c=>({pid:c.pid,qty:c.qty,checked:c.checked,storeId:c.store,store:SM[c.store].n,logo:STORE_PNG[c.store],minutes:P[c.pid-1].real ? null : minutes(c.store),name:P[c.pid-1].n,image:pic(P[c.pid-1]),price:rub(price(c.pid,c.store)),total:price(c.pid,c.store)==null?'Цена неизвестна':rub(price(c.pid,c.store)*c.qty)}))});
   }
 };
 
@@ -439,14 +440,15 @@ function loadStoreProducts(sid, query, offset = 0, previous = []) {
   const target = document.getElementById('storeReal');
   if (!target) return;
   const request = ++storeProductsToken;
-  if (!stores[sid]) { target.textContent = ''; return; }
+  if (!stores[sid]) { target.textContent = ''; const grid = document.getElementById('sgrid'); if (grid) grid.hidden = false; return; }
   if (!offset) window.renderReactScreen('storeProducts', {loading:true});
   window.staticCatalog.search({store:stores[sid], category:STORECAT, q:query, offset, limit:30})
     .then(data => {
       if (request !== storeProductsToken || !document.getElementById('storeReal')) return;
       const items = previous.concat(data.items.map(item => ({...item, image_url:item.image_url})));
+      const grid = document.getElementById('sgrid'); if (grid) grid.hidden = items.length > 0;
       window.renderReactScreen('storeProducts', {products:items, resetKey:sid+'|'+STORECAT+'|'+query, hasMore:data.next_offset !== null, onMore:()=>loadStoreProducts(sid, query, data.next_offset, items)});
-    }).catch(() => { if (request === storeProductsToken && document.getElementById('storeReal')) window.renderReactScreen('storeProducts', {error:'Не удалось загрузить товары магазина.'}); });
+    }).catch(() => { if (request === storeProductsToken && document.getElementById('storeReal')) { const grid = document.getElementById('sgrid'); if (grid) grid.hidden = false; window.renderReactScreen('storeProducts', {error:'Не удалось загрузить товары магазина.'}); } });
 }
 function queueStoreProducts(sid, query) { clearTimeout(storeProductsTimer); storeProductsTimer = setTimeout(()=>loadStoreProducts(sid, query), 250); }
 function renderStoreGrid(sid, q) {
@@ -653,14 +655,59 @@ function sortList(list, mode, sid) {
   return a;
 }
 const sortChips = () => SORTS.map(([id, n]) => `<button class="chip ${CATSORT === id ? 'on' : ''}" data-sort="${id}">${n}</button>`).join('');
-R.catalog = function () {
-  $('#catalogBody').innerHTML = `<div class="grid2">` + CATS.filter(c => catCount(c[0])).map(([k, e]) => `<button class="card cat" data-go="category" data-arg="${esc(k)}"><span class="ce">${e}</span><b>${k}</b><small>${catCount(k)} ${plural(catCount(k), 'товар', 'товара', 'товаров')}</small></button>`).join('') + `</div>`;
+const snackAllowed = p => !/туш[её]н|шампус[её]нок/i.test(p.name || '');
+const snackPrice = p => p.price != null && (!p.currency || p.currency === 'RUB') && Number.isFinite(Number(p.price)) && Number(p.price) > 0 ? Number(p.price) : Infinity;
+const snackMatch = p => snackAllowed(p) && (/снеки|сладости|напитки/i.test(p.category || '') || /(?:сосиски|сникерс|батончик|шоколад|сок|чипсы)/i.test(p.name || '') && !/хлеб|нарезной/i.test(p.name || ''));
+let featuredSnacks;
+function selectFeaturedSnacks(all) {
+ if (featuredSnacks) return featuredSnacks;
+ const groups = [
+  p => (/^(?:конфеты|вафли|печенье|шоколад)/i.test(p.name) || /^батончик/i.test(p.name) && p.category === 'Сладости') && !/хлеб|нарезной|булоч/i.test(p.name),
+  p => /^(?:сок|нектар|напиток|лимонад)(?:\s|$|[«"])/i.test(p.name) || /^газированн(?:ый|ая|ое)\s+(?:напиток|вода)/i.test(p.name),
+  p => /^(?:чипсы|сухарики|кукурузные палочки)/i.test(p.name),
+  p => /^шоколад(?:\s|$|[«"])/i.test(p.name)
+ ];
+ const previous = load('gd_featured_snacks_previous', []), chosen = [];
+ groups.forEach((matches, index) => {
+  let candidates = all.filter(p => snackAllowed(p) && matches(p) && !chosen.some(x => x.id === p.id));
+  const affordable = candidates.filter(p => snackPrice(p) <= 100);
+  if (affordable.length) candidates = affordable;
+  else { const priced = candidates.filter(p => Number.isFinite(snackPrice(p))).sort((a,b) => snackPrice(a)-snackPrice(b)); if (priced.length) candidates = priced.slice(0, Math.max(1, Math.ceil(priced.length / 4))); }
+  const photographed = candidates.filter(p => p.has_local_photo);
+  if (photographed.length) candidates = photographed;
+  const different = candidates.filter(p => !Array.isArray(previous) || p.id !== previous[index]);
+  if (different.length) candidates = different;
+  if (candidates.length) chosen.push(candidates[Math.floor(Math.random() * candidates.length)]);
+ });
+ save('gd_featured_snacks_previous', chosen.map(p => p.id));
+ featuredSnacks = chosen;
+ return chosen;
+}
+async function loadSnacks(home) {
+ try {
+  const all = await window.staticCatalog.all();
+  const list = all.filter(snackMatch).sort((a,b)=>Number(snackPrice(a)>100)-Number(snackPrice(b)>100) || Number(b.has_local_photo)-Number(a.has_local_photo) || snackPrice(a)-snackPrice(b));
+  const target = home ? 'homeSnacks' : 'snackProducts';
+  if ((home && !document.getElementById('homeSnacks')) || (!home && !document.getElementById('snacksBody'))) return;
+  const featured = home ? selectFeaturedSnacks(all) : [];
+  window.renderReactScreen(target,{products:home?featured.concat(list.filter(p=>!featured.some(f=>f.id===p.id))).slice(0,20):list});
+ } catch(e) { const el = document.getElementById(home?'homeSnacks':'snacksBody'); if (el) el.textContent='Не удалось загрузить товары для перекуса.'; }
+}
+function loadHomeCatalog() { loadSnacks(true); }
+
+R.catalog = async function () {
+ const el=$('#catalogBody'); el.innerHTML='<div class="grid2" id="catalogCategories"></div>';
+ const target=$('#catalogCategories');
+ try { const all=await window.staticCatalog.all(); target.innerHTML=CATS.concat([['Другое','📦']]).map(([k,e])=>{const ps=all.filter(p=>p.category===k && p.price!=null && (!p.currency || p.currency==='RUB') && Number.isFinite(Number(p.price))).map(p=>Number(p.price));return `<button class="card cat" data-go="category" data-arg="${esc(k)}"><span class="ce">${e}</span><b>${esc(k)}</b><small>${ps.length?`${rub(Math.min(...ps))} – ${rub(Math.max(...ps))}`:'Цена неизвестна'}</small></button>`}).join(''); } catch(e) {target.textContent='Не удалось загрузить категории.';}
 };
-R.category = function (k) {
-  k = k || arg.category; if (!k) return back();
-  $('#catTitle').textContent = k;
-  const list = sortList(P.filter(p => !p.real && p.k === k), CATSORT);
-  $('#categoryBody').innerHTML = `<div class="hrow chipsrow" style="margin-top:0">${sortChips()}</div><div class="hint" style="margin:2px 4px 8px">${list.length} ${plural(list.length, 'товар', 'товара', 'товаров')} · цены в лучших магазинах рядом</div><div class="grid2">${list.map(p => gridCard(p.id)).join('')}</div>`;
+R.category = async function (k) {
+ k = k || arg.category; if (!k) return back(); $('#catTitle').textContent=k;
+ try {
+  const {items}=await window.staticCatalog.search({category:k,limit:100000});
+  if (stack[stack.length-1] !== 'category' || arg.category !== k) return;
+  if (items.length) window.renderReactScreen('categoryProducts',{products:items});
+  else { const list=sortList(P.filter(p=>!p.real && p.k===k),CATSORT); $('#categoryBody').innerHTML='<p class="hint">Макетные товары и цены</p><div class="grid2">'+list.map(p=>gridCard(p.id)).join('')+'</div>'; }
+ } catch(e) { $('#categoryBody').textContent='Не удалось загрузить товары.'; }
 };
 
 /* ================= Навигация ================= */
@@ -676,7 +723,7 @@ function show(id) {
 function go(id, a) { stack.push(id); arg[id] = a; show(id); }
 let storeScrollPosition = 0;
 window.openStoreProduct = product => { storeScrollPosition = window.scrollY; go('storeProduct', product); };
-function back() { const dialog = document.querySelector('.dish-dialog[open]'); if (dialog) { dialog.dispatchEvent(new Event('cancel', {cancelable:true})); return; } if (stack.length > 1) { const previous = stack.pop(); if (previous === 'storeProduct' && stack[stack.length - 1] === 'store') { $$('.screen').forEach(s => s.classList.toggle('on', s.id === 'store')); refreshBadges(); window.scrollTo(0, storeScrollPosition); if (tg && tg.BackButton) { try { stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide(); } catch(e){} } } else show(stack[stack.length - 1]); } }
+function back() { const contact = document.querySelector('.feedback-dialog[open]'); if (contact) { contact.close(); return; } const dialog = document.querySelector('.dish-dialog[open]'); if (dialog) { dialog.dispatchEvent(new Event('cancel', {cancelable:true})); return; } if (stack.length > 1) { const previous = stack.pop(); if (previous === 'storeProduct' && stack[stack.length - 1] === 'store') { $$('.screen').forEach(s => s.classList.toggle('on', s.id === 'store')); refreshBadges(); window.scrollTo(0, storeScrollPosition); if (tg && tg.BackButton) { try { stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide(); } catch(e){} } } else show(stack[stack.length - 1]); } }
 function goRoot(id) { stack = [id]; show(id); }
 if (tg && tg.BackButton) { try { tg.BackButton.onClick(back); } catch(e){} }
 
@@ -699,7 +746,7 @@ document.addEventListener('click', e => {
   if (q) {
     e.stopPropagation();
     const it = S.cart.find(c => c.pid === +q.dataset.id); if (!it) return;
-    if (q.dataset.q === '+') it.qty++; else if (q.dataset.q === '-') it.qty--; else it.qty = 0;
+    if (q.dataset.q === '+') { it.qty++; it.checked = false; } else if (q.dataset.q === '-') it.qty--; else it.qty = 0;
     if (it.qty <= 0) S.cart = S.cart.filter(c => c !== it);
     persist(); refreshBadges(); R.cart(); return;
   }
@@ -759,9 +806,11 @@ function act(name, a) {
   else if (name === 'brk') { const b = $('#brk'); b.style.display = b.style.display === 'none' ? 'block' : 'none'; }
   else if (name === 'order') {
     if (!S.cart.length) return;
+    const unchecked = S.cart.filter(c => !c.checked);
+    if (unchecked.length) { toast(`Вы не купили ещё ${goods(unchecked.length)}. Пожалуйста, проверьте ${unchecked.length === 1 ? 'его' : 'их'}`); const row = document.querySelector(`[data-cart-row="${unchecked[0].pid}"]`); if (row) { row.scrollIntoView({behavior:'smooth', block:'center'}); row.classList.remove('cart-needs-check'); void row.offsetWidth; row.classList.add('cart-needs-check'); } return; }
     const d = new Date(), p2 = n => String(n).padStart(2, '0');
     S.orders.unshift({d: `${d.getDate()} ${MONTHS[d.getMonth()]}, ${p2(d.getHours())}:${p2(d.getMinutes())}`, items: S.cart.map(c => [c.pid, c.qty, c.store])});
-    S.cart = []; persist(); refreshBadges(); goRoot('home'); go('history'); toast('Покупка сохранена в историю ✔');
+    S.cart = []; persist(); refreshBadges(); goRoot('home'); go('history'); toast('Покупка сохранена в историю');
   }
 }
 
@@ -807,6 +856,29 @@ function showOnboarding(force) {
   $('#onbSkip').onclick = close; paint(); box.hidden = false;
 }
 /* ================= Старт ================= */
+let feedbackTimer, feedbackShown=false;
+function showFeedback() {
+  if (feedbackShown || document.hidden) return;
+  if (document.querySelector('dialog[open]') || document.getElementById('onb') && !document.getElementById('onb').hidden) { feedbackTimer=setTimeout(showFeedback,1000); return; }
+  feedbackShown=true;
+  const dialog=document.createElement('dialog'); dialog.className='feedback-dialog';
+  dialog.setAttribute('aria-labelledby','feedback-title'); dialog.setAttribute('aria-describedby','feedback-description');
+  dialog.innerHTML='<button type="button" class="feedback-close" aria-label="Закрыть">×</button><div class="feedback-kicker">На связи</div><h2 id="feedback-title">Свяжитесь с нами</h2><p id="feedback-description">Готовы ответить на ваши вопросы, обсудить предложения и сотрудничество с бизнесом.</p><div class="feedback-heading">Выберите удобный способ</div><div class="feedback-links"><a href="mailto:gdedeshevle.support@gmail.com"><span class="feedback-icon" aria-hidden="true">@</span><span><b>Электронная почта</b><small>gdedeshevle.support@gmail.com</small></span><i aria-hidden="true">↗</i></a><a href="https://t.me/vlaaddiikk" target="_blank" rel="noopener noreferrer"><span class="feedback-icon" aria-hidden="true">↗</span><span><b>Telegram</b><small>@vlaaddiikk</small></span><i aria-hidden="true">↗</i></a></div>';
+  const previousFocus=document.activeElement, marker='feedback-'+Date.now();
+  document.body.appendChild(dialog);
+  history.pushState({...history.state,gdeFeedbackDialog:marker},'');
+  const onBack=()=>dialog.close(); window.addEventListener('popstate',onBack);
+  dialog.addEventListener('close',()=>{window.removeEventListener('popstate',onBack);if(history.state?.gdeFeedbackDialog===marker)history.back();dialog.remove();if(previousFocus?.isConnected)previousFocus.focus();},{once:true});
+  dialog.querySelector('.feedback-close').onclick=()=>dialog.close();
+  dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});
+  dialog.showModal();
+}
+const startFeedbackTimer=()=>{ if (feedbackTimer) return; let remaining=40000, started=Date.now();
+  const schedule=()=>{started=Date.now();feedbackTimer=setTimeout(showFeedback,remaining)};
+  document.addEventListener('visibilitychange',()=>{if(feedbackShown)return;if(document.hidden){clearTimeout(feedbackTimer);remaining=Math.max(0,remaining-(Date.now()-started));}else if(remaining>0)schedule();else showFeedback();});
+  schedule();
+};
+['pointerdown','keydown','touchstart'].forEach(event=>document.addEventListener(event,startFeedbackTimer,{once:true,passive:true}));
 applyTheme(); refreshBadges(); show('home');
 setTimeout(() => { const s = $('#splash'); s.classList.add('hide'); setTimeout(() => { s.remove(); showOnboarding(); }, 500); }, 1300);
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
