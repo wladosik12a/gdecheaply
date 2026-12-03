@@ -18,7 +18,7 @@ if (tg) { try { tg.ready(); tg.expand(); if (tg.initData) document.body.classLis
 /* ================= Утилиты ================= */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const NB = ' ';
-const rub = n => Math.round(n).toLocaleString('ru-RU').replace(/[  ]/g, NB) + NB + '₽';
+const rub = n => n == null ? 'Цена неизвестна' : Number(n).toLocaleString('ru-RU', {maximumFractionDigits:2}).replace(/[  ]/g, NB) + NB + '₽';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const plural = (n, a, b, c) => { n = Math.abs(n) % 100; const k = n % 10; if (n > 10 && n < 20) return c; if (k > 1 && k < 5) return b; if (k === 1) return a; return c; };
 const goods = n => n + ' ' + plural(n, 'товар', 'товара', 'товаров');
@@ -144,7 +144,7 @@ function shade(hex, pct) {
 }
 function pic(p) {
   if (p.img) return `<img class="art photo" src="${esc(p.img)}" alt="${esc(p.s)}" loading="lazy">`;
-  const a = ART[p.id]; if (!a) return p.e;
+  const a = ART[p.id]; if (!a) return p.real ? 'Нет фото' : p.e;
   const [t, c, e] = a, d = shade(c, -22), l = shade(c, 30);
   const em = (y, fs) => `<text x="50" y="${y}" font-size="${fs}" text-anchor="middle" dominant-baseline="central">${e}</text>`;
   const sh = '<ellipse cx="50" cy="94" rx="30" ry="4" fill="#000" opacity=".22"/>';
@@ -189,6 +189,8 @@ const S = {
   orders: load('gd_orders2', null),
   dishes: []
 };
+const realCatalog = Array.isArray(load('gd_real_catalog', [])) ? load('gd_real_catalog', []) : [];
+if (Array.isArray(realCatalog)) realCatalog.forEach(item => { if (item && item.real && item.p) { item.id = P.length + 1; P.push(item); } });
 /* Защита от «битых» сохранённых данных (старые версии приложения хранили корзину иначе) */
 if (!Array.isArray(S.extra)) S.extra = [];
 S.extra = S.extra.filter(l => l && typeof l.n === 'string' && l.m && typeof l.m === 'object');
@@ -210,7 +212,7 @@ const price = (pid, sid) => P[pid - 1].p[sid];
 
 if (!Array.isArray(S.orders) || S.orders.some(o => !o || !Array.isArray(o.items))) S.orders = null;
 if (!Array.isArray(S.cart)) S.cart = [];
-S.cart = S.cart.filter(c => c && P[c.pid - 1] && c.qty > 0).map(c => ({pid: c.pid, qty: Math.floor(c.qty), store: (SM[c.store] && P[c.pid - 1].p[c.store] != null) ? c.store : best(c.pid).s.id}));
+S.cart = S.cart.filter(c => c && P[c.pid - 1] && c.qty > 0).map(c => ({pid: c.pid, qty: Math.floor(c.qty), store: (SM[c.store] && (P[c.pid - 1].real || P[c.pid - 1].p[c.store] != null)) ? c.store : best(c.pid).s.id}));
 if (!S.orders) S.orders = [];
 
 /* ================= Корзина ================= */
@@ -226,6 +228,17 @@ function add(pid, store, n = 1, silent) {
   try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
   if (!silent) { const inCart = $('#cart').classList.contains('on'); toast(inCart ? 'Добавлено в корзину' : '✓ Добавлено · Открыть корзину ›', !inCart); }
 }
+window.addRealProduct = function(product) {
+  const names = {'magnit.ru':'mag','Магнит':'mag','Ярче!':'yar','Пятёрочка':'pya','5ka.ru':'pya','Мария-Ра':'mar'};
+  const store = names[product.store];
+  if (!store || !product.id) { toast('Не удалось определить магазин'); return; }
+  let item = P.find(x => x.real && x.real.id === product.id && x.real.store === product.store);
+  if (!item) {
+    item = {id:P.length+1, n:product.name, s:product.name, k:product.category || 'Другое', e:'', img:product.image_url || null, p:{[store]:product.price == null || (product.currency && product.currency !== 'RUB') ? null : Number(product.price)}, real:product};
+    P.push(item); realCatalog.push(item); save('gd_real_catalog',realCatalog);
+  }
+  add(item.id, store);
+};
 
 /* «+» : добавление в корзину. Обработчик прямо на кнопке (надёжно в WebView Telegram) + защита от двойного срабатывания */
 function plusTap(btn, ev) {
@@ -284,7 +297,8 @@ function themeBlock() {
   return `<div class="lbl">ТЕМА</div><div class="card list">` + THEMES.map(t =>
     `<button class="rowb" data-set-theme="${t.id}"><i class="swatch" style="background:${t.sw}"></i>${t.n}<i class="dot ${S.theme === t.id ? 'on' : ''}"></i></button>`).join('') + `</div>`;
 }
-const orderSum = o => o.items.reduce((s, [pid, q, st]) => s + price(pid, st) * q, 0);
+const orderSum = o => o.items.reduce((s, [pid, q, st]) => s + (price(pid, st) ?? 0) * q, 0);
+const orderTotal = o => o.items.every(([pid,,st]) => price(pid,st) == null) ? 'Цена неизвестна' : rub(orderSum(o)) + (o.items.some(([pid,,st]) => price(pid,st) == null) ? ' + цена неизвестна' : '');
 const orderStores = o => [...new Set(o.items.map(i => SM[i[2]].n))].join(', ');
 
 
@@ -314,17 +328,17 @@ const R = {
   about() { window.renderReactScreen('about', {}); },
   location() { const recent = load('gd_recent_addresses', []), current = allLocs()[S.loc]; window.renderReactScreen('location', {locations: Array.isArray(recent) ? recent : [], selected: current.n, center:{lat:current.lat || 55.0302,lng:current.lng || 82.9204}}); },
   search() { window.renderReactScreen('search', {}); document.getElementById('q').value = ''; renderResults(''); setTimeout(() => $('#q')?.focus(), 80); },
-  history() { window.renderReactScreen('history', {orders: S.orders.map(o => ({date:o.d, count:goods(o.items.length), stores:orderStores(o), sum:rub(orderSum(o)), pictures:o.items.slice(0,4).map(([pid]) => pic(P[pid-1])), remaining:Math.max(0,o.items.length-4)}))}); },
+  history() { window.renderReactScreen('history', {orders: S.orders.map(o => ({date:o.d, count:goods(o.items.length), stores:orderStores(o), sum:orderTotal(o), pictures:o.items.slice(0,4).map(([pid]) => pic(P[pid-1])), remaining:Math.max(0,o.items.length-4)}))}); },
   order(i) {
     const o = S.orders[i]; if (!o) return back();
     $('#orderTitle').innerHTML = `Покупка<small>${o.d}</small>`;
     $('#orderBody').innerHTML = `
-      <div class="card sum"><div class="ic">🛒</div><div class="t"><b>${goods(o.items.length)}</b>${orderStores(o)}</div><div class="v">${rub(orderSum(o))}</div></div>
+      <div class="card sum"><div class="ic">🛒</div><div class="t"><b>${goods(o.items.length)}</b>${orderStores(o)}</div><div class="v">${orderTotal(o)}</div></div>
       <div class="lbl" style="font-size:17px;color:var(--txt);letter-spacing:0">Список товаров</div>
       ${o.items.map(([pid, q, st]) => `<div class="line" data-go="product" data-arg="${pid}" style="cursor:pointer">
-        <div class="th">${pic(P[pid - 1])}</div><div class="inf"><div class="nm">${P[pid - 1].n}</div><div class="meta">${sb(st)} ${SM[st].n}</div></div>
-        <div class="pr" style="align-self:center"><small>×${q}</small>${rub(price(pid, st) * q)}</div></div>`).join('')}
-      <div class="card sum" style="margin-top:6px"><div class="ic">₽</div><div class="t"><b style="font-size:19px">Итого</b></div><div class="v">${rub(orderSum(o))}</div></div>
+        <div class="th">${pic(P[pid - 1])}</div><div class="inf"><div class="nm">${esc(P[pid - 1].n)}</div><div class="meta">${sb(st)} ${SM[st].n}</div></div>
+        <div class="pr" style="align-self:center"><small>×${q}</small>${price(pid,st) == null ? 'Цена неизвестна' : rub(price(pid, st) * q)}</div></div>`).join('')}
+      <div class="card sum" style="margin-top:6px"><div class="ic">₽</div><div class="t"><b style="font-size:19px">Итого</b></div><div class="v">${orderTotal(o)}</div></div>
       <div class="bar"><button class="btn" data-act="repeat" data-arg="${i}">🛒 Добавить в корзину снова</button></div>`;
   },
   menu() { window.renderReactScreen('menu', {dishes: DISHES.map(d => ({...d, ingredients:d.i.map(([pid,qty])=>({id:pid,qty,name:P[pid-1].n,emoji:P[pid-1].e,store:best(pid).s.n,price:rub(best(pid).price*qty)}))})), selected: S.dishes.slice()}); },
@@ -344,6 +358,7 @@ const R = {
     $('#storeTitle').textContent = SM[sid].n;
     $('#storeBody').innerHTML = `
       <div class="card" style="display:flex;align-items:center;gap:14px;padding:14px">${sb(sid, 'm')}<div style="font-size:17px;font-weight:600;flex:1">${SM[sid].n}${sid === 'yar' ? '' : `<div class="hint" style="margin:2px 0 0">📍 ${minutes(sid)} мин от вас</div>`}</div></div>
+      ${['chi','fix'].includes(sid) ? '<p style="font-size:12px;color:#fff;margin:10px 2px">Товары для визуального эффекта, без парсинга.</p>' : ''}
       <label class="search" style="margin-top:12px;height:50px">🔎<input id="sq" placeholder="Найти в магазине" autocomplete="off" data-sid="${sid}"></label>
       <div class="hrow chipsrow" id="scats" style="margin-top:6px"></div>
       <div id="storeReal"></div><div class="grid2" id="sgrid" style="margin-top:10px"></div>`;
@@ -376,9 +391,10 @@ const R = {
   },
   cart() {
     const byStore = {}; S.cart.forEach(c => byStore[c.store] = (byStore[c.store] || 0) + price(c.pid, c.store) * c.qty);
-    const saved = S.cart.reduce((a,c) => a + (Math.max(...Object.values(P[c.pid-1].p)) - price(c.pid,c.store)) * c.qty, 0);
+    const saved = S.cart.reduce((a,c) => a + (P[c.pid-1].real ? 0 : (Math.max(...Object.values(P[c.pid-1].p)) - price(c.pid,c.store)) * c.qty), 0);
     const n = Object.keys(byStore).length;
-    window.renderReactScreen('cart', {location:allLocs()[S.loc].n,total:rub(cartSum()),saved:saved>0?rub(saved):null,count:goods(S.cart.length),storeCount:n+' '+plural(n,'магазине','магазинах','магазинах'),stores:Object.entries(byStore).map(([id,v])=>({id,name:SM[id].n,logo:STORE_PNG[id],total:rub(v)})),items:S.cart.map(c=>({pid:c.pid,qty:c.qty,storeId:c.store,store:SM[c.store].n,logo:STORE_PNG[c.store],minutes:minutes(c.store),name:P[c.pid-1].n,image:pic(P[c.pid-1]),price:rub(price(c.pid,c.store)),total:rub(price(c.pid,c.store)*c.qty)}))});
+    const totalLabel = entries => entries.every(c=>price(c.pid,c.store)==null) ? 'Цена неизвестна' : rub(entries.reduce((sum,c)=>sum+(price(c.pid,c.store) ?? 0)*c.qty,0))+(entries.some(c=>price(c.pid,c.store)==null)?' + цена неизвестна':'');
+    window.renderReactScreen('cart', {location:allLocs()[S.loc].n,total:totalLabel(S.cart),saved:saved>0?rub(saved):null,count:goods(S.cart.length),storeCount:n+' '+plural(n,'магазине','магазинах','магазинах'),stores:Object.entries(byStore).map(([id])=>({id,name:SM[id].n,logo:STORE_PNG[id],total:totalLabel(S.cart.filter(c=>c.store===id))})),items:S.cart.map(c=>({pid:c.pid,qty:c.qty,storeId:c.store,store:SM[c.store].n,logo:STORE_PNG[c.store],minutes:P[c.pid-1].real ? null : minutes(c.store),name:P[c.pid-1].n,image:pic(P[c.pid-1]),price:rub(price(c.pid,c.store)),total:price(c.pid,c.store)==null?'Цена неизвестна':rub(price(c.pid,c.store)*c.qty)}))});
   }
 };
 
@@ -435,7 +451,7 @@ function loadStoreProducts(sid, query, offset = 0, previous = []) {
 function queueStoreProducts(sid, query) { clearTimeout(storeProductsTimer); storeProductsTimer = setTimeout(()=>loadStoreProducts(sid, query), 250); }
 function renderStoreGrid(sid, q) {
   const toks = norm(q).split(/\s+/).filter(Boolean);
-  const base = P.filter(p => p.p[sid] != null);
+  const base = P.filter(p => !p.real && p.p[sid] != null);
   const cats = CATS.concat([['Другое', '📦']]);
   if (STORECAT && !cats.some(c => c[0] === STORECAT)) STORECAT = '';
   const sc = $('#scats'); if (sc) sc.innerHTML = `<button class="chip ${STORECAT ? '' : 'on'}" data-scat="">Все</button>` + cats.map(([k, e]) => `<button class="chip ${STORECAT === k ? 'on' : ''}" data-scat="${esc(k)}">${e} ${k}</button>`).join('') + '<span style="flex:none;width:8px"></span>' + SORTS.filter(x => x[0] !== 'best').map(([id, n]) => `<button class="chip ${CATSORT === id ? 'on' : ''}" data-ssort="${id}">${n}</button>`).join('');
@@ -458,7 +474,7 @@ const walkMin = m => Math.max(1, Math.round(m / (WALK_KMH * 1000 / 60)));
 const kmText = m => m < 950 ? Math.round(m / 10) * 10 + NB + 'м' : (m / 1000).toFixed(1).replace('.', ',') + NB + 'км';
 const leafletOK = () => typeof L !== 'undefined' && !!L.map;
 function mapCenter() { const l = allLocs()[S.loc]; return {lat: l.lat || CITY.lat, lng: l.lng || CITY.lng}; }
-const storeChains = {pyaterochka:'pya', magnit:'mag', 'maria-ra':'mar', 'fix-price':'fix', chizhik:'chi'};
+const storeChains = {pyaterochka:'pya', magnit:'mag', 'maria-ra':'mar', 'fix-price':'fix', chizhik:'chi', yarche:'yar'};
 let bundledStoresPromise;
 function fetchStores() {
   if (!bundledStoresPromise) {
@@ -484,6 +500,7 @@ function initMap() {
   if (MAP.map || !leafletOK()) return;
   const c = MAP.user || mapCenter();
   MAP.map = L.map('mapview', {zoomControl: false}).setView([c.lat, c.lng], 15);
+  MAP.map.attributionControl.setPrefix('<a href="https://leafletjs.com" title="Библиотека карт Leaflet">Leaflet</a>');
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(MAP.map);
   MAP.layer = L.layerGroup().addTo(MAP.map);
   let markerTimer;
@@ -565,7 +582,7 @@ function routeTo(id) {                                   // пешеходный
 window.saveMapLocation = function(point, label) {
   if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return;
   const coords = `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
-  const name = label && label.startsWith('Рядом: ') ? `${label} (${coords})` : `Точка на карте: ${coords}`;
+  const name = label && label.startsWith('Рядом: ') ? label : `Точка на карте: ${coords}`;
   const location = {n:name, lat:point.lat, lng:point.lng, m:{}};
   const stored = load('gd_recent_addresses', []), recent = Array.isArray(stored) ? stored : [];
   save('gd_recent_addresses', [location, ...recent.filter(x => x.lat !== point.lat || x.lng !== point.lng)].slice(0,10));
@@ -625,7 +642,7 @@ R.findstore = function () {
 const CATS = [['Крупы и макароны','🌾'],['Молочные продукты','🥛'],['Яйца','🥚'],['Мясо','🥩'],['Рыба','🐟'],['Овощи и фрукты','🥕'],['Хлеб и выпечка','🍞'],['Бакалея','🧂'],['Соусы и консервы','🥫'],['Сладости','🍫'],['Снеки','🥨'],['Напитки','🥤'],['Заморозка','🧊']];
 const SORTS = [['best', 'Выгоднее всего'], ['cheap', 'Дешевле'], ['dear', 'Дороже'], ['abc', 'По алфавиту']];
 let CATSORT = 'best', STORECAT = '';
-const catCount = k => P.filter(p => p.k === k).length;
+const catCount = k => P.filter(p => !p.real && p.k === k).length;
 function sortList(list, mode, sid) {
   const pr = p => sid ? p.p[sid] : best(p.id).price;
   const a = list.slice();
@@ -642,7 +659,7 @@ R.catalog = function () {
 R.category = function (k) {
   k = k || arg.category; if (!k) return back();
   $('#catTitle').textContent = k;
-  const list = sortList(P.filter(p => p.k === k), CATSORT);
+  const list = sortList(P.filter(p => !p.real && p.k === k), CATSORT);
   $('#categoryBody').innerHTML = `<div class="hrow chipsrow" style="margin-top:0">${sortChips()}</div><div class="hint" style="margin:2px 4px 8px">${list.length} ${plural(list.length, 'товар', 'товара', 'товаров')} · цены в лучших магазинах рядом</div><div class="grid2">${list.map(p => gridCard(p.id)).join('')}</div>`;
 };
 
@@ -701,7 +718,7 @@ document.addEventListener('click', e => {
   const g = t.closest('[data-go]');
   if (g) {
     let a = g.dataset.arg;
-    if (g.dataset.go === 'product') a = {pid: +a, sel: g.dataset.sel};
+    if (g.dataset.go === 'product') { if (P[+a-1]?.real) { go('storeProduct', P[+a-1].real); return; } a = {pid: +a, sel: g.dataset.sel}; }
     else if (g.dataset.go === 'order') a = +a;
     go(g.dataset.go, a);
   }
@@ -720,7 +737,7 @@ function act(name, a) {
   else if (name === 'route') routeTo(a);
   else if (name === 'pickStore') pickStore(a);
   else if (name === 'addLoc') { addAddress(); }
-  else if (name === 'repeat') { S.orders[+a].items.forEach(([pid, q]) => add(pid, null, q, true)); toast('Товары добавлены в корзину'); go('cart'); }
+  else if (name === 'repeat') { S.orders[+a].items.forEach(([pid, q, store]) => add(pid, store, q, true)); toast('Товары добавлены в корзину'); go('cart'); }
   else if (name === 'buildMenu') { if (S.dishes.length) go('menulist'); }
   else if (name === 'addMenu') {
     const map = {}; S.dishes.forEach(id => DISHES.find(d => d.id === id).i.forEach(([pid, q]) => map[pid] = (map[pid] || 0) + q));

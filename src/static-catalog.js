@@ -29,12 +29,12 @@ window.staticCatalog = {
       (!store || normalize(item.store).includes(normalize(store)) || (store === 'Магнит' && item.store === 'magnit.ru') || (store === 'Пятёрочка' && item.store === '5ka.ru')));
     items.sort((a, b) => {
       if (sort === 'default') {
+        const photoOrder = Number(b.has_local_photo) - Number(a.has_local_photo);
+        if (photoOrder) return photoOrder;
         if (needle) {
           const relevanceOrder = relevance(a.name, needle) - relevance(b.name, needle);
           if (relevanceOrder) return relevanceOrder;
         }
-        const photoOrder = Number(b.has_local_photo) - Number(a.has_local_photo);
-        if (photoOrder) return photoOrder;
       }
       const categoryOrder = Number(a.category === 'Другое') - Number(b.category === 'Другое');
       if (categoryOrder) return categoryOrder;
