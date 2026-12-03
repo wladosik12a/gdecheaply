@@ -676,7 +676,7 @@ function show(id) {
 function go(id, a) { stack.push(id); arg[id] = a; show(id); }
 let storeScrollPosition = 0;
 window.openStoreProduct = product => { storeScrollPosition = window.scrollY; go('storeProduct', product); };
-function back() { if (stack.length > 1) { const previous = stack.pop(); if (previous === 'storeProduct' && stack[stack.length - 1] === 'store') { $$('.screen').forEach(s => s.classList.toggle('on', s.id === 'store')); refreshBadges(); window.scrollTo(0, storeScrollPosition); if (tg && tg.BackButton) { try { stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide(); } catch(e){} } } else show(stack[stack.length - 1]); } }
+function back() { const dialog = document.querySelector('.dish-dialog[open]'); if (dialog) { dialog.dispatchEvent(new Event('cancel', {cancelable:true})); return; } if (stack.length > 1) { const previous = stack.pop(); if (previous === 'storeProduct' && stack[stack.length - 1] === 'store') { $$('.screen').forEach(s => s.classList.toggle('on', s.id === 'store')); refreshBadges(); window.scrollTo(0, storeScrollPosition); if (tg && tg.BackButton) { try { stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide(); } catch(e){} } } else show(stack[stack.length - 1]); } }
 function goRoot(id) { stack = [id]; show(id); }
 if (tg && tg.BackButton) { try { tg.BackButton.onClick(back); } catch(e){} }
 
