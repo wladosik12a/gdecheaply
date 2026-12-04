@@ -6,6 +6,7 @@ import DishConveyor from './components/ui/DishConveyor.jsx';
 import AddressInput from './AddressInput.jsx';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { createPortal } from 'react-dom';
 import { flushSync } from 'react-dom';
 import './ui.css';
 import './legacy.css';
@@ -127,13 +128,17 @@ function Search() {
 function ProductPhoto({url, name}) {
  const [failed, setFailed] = React.useState(false);
  const [loaded, setLoaded] = React.useState(false);
+ const [zoom, setZoom] = React.useState(false);
+ const zoomDialog = React.useRef(null);
+ React.useEffect(() => { if (zoom) zoomDialog.current?.showModal(); }, [zoom]);
  React.useEffect(() => { setFailed(false); setLoaded(false); }, [url]);
  React.useEffect(() => {
    if (!url || loaded || failed) return;
    const timer = setTimeout(() => setFailed(true), 8000);
    return () => clearTimeout(timer);
  }, [url, loaded, failed]);
- return <div className="th">{url && !failed ? <img src={url} alt={name} referrerPolicy="no-referrer" style={{width:'100%',height:'100%',objectFit:'contain'}} onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)}/> : <span style={{fontSize:12,textAlign:'center'}}>Нет фото</span>}</div>;
+ const hasImage = url && !failed;
+ return <><div className={'th product-photo'+(hasImage?' product-photo--image':'')} role={hasImage?'button':undefined} tabIndex={hasImage?0:undefined} aria-label={hasImage?'Увеличить фото: '+name:undefined} onClick={hasImage?e=>{e.stopPropagation();setZoom(true)}:undefined} onKeyDown={hasImage?e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();setZoom(true)}}:undefined}>{hasImage ? <img src={url} alt={name} referrerPolicy="no-referrer" style={{width:'100%',height:'100%',objectFit:'contain'}} onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)}/> : <span style={{fontSize:12,textAlign:'center'}}>Нет фото</span>}</div>{zoom && createPortal(<dialog ref={zoomDialog} className="photo-zoom" aria-label={'Фото: '+name} onClose={()=>setZoom(false)} onClick={e=>{e.stopPropagation();if(e.target===e.currentTarget)e.currentTarget.close()}}><button type="button" className="photo-zoom-close" aria-label="Закрыть фото" onClick={e=>{e.stopPropagation();zoomDialog.current?.close()}}>×</button><img src={url} alt={name} referrerPolicy="no-referrer"/></dialog>,document.body)}</>;
 }
 const resultStores = [
  {name:'Пятёрочка', match:/^(?:www\.)?5ka\.ru$|пят[её]рочка/i, logo:'https://avatars.mds.yandex.net/i?id=5fa191218fe7ede97a5f81056d610714c1b62bd9-12724437-images-thumbs&n=13', color:'#e53935', initial:'5'},

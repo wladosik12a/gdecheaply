@@ -169,6 +169,8 @@ const DISHES = [
   {id:5, n:'Овощной салат', e:'🥗', t:'10 мин · 150 ккал', i:[[11,2],[12,2],[19,1]]},
   {id:6, n:'Бутерброды с сыром', e:'🥪', t:'5 мин · 300 ккал', i:[[2,1],[4,1],[11,1]]}
 ];
+const savedCustomDish = load('gd_custom_dish', null);
+if (savedCustomDish && savedCustomDish.custom && Array.isArray(savedCustomDish.rawIngredients)) DISHES.push(savedCustomDish);
 const MONTHS = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const DEMO_ORDERS_UNUSED = [
   ['19 сентября, 19:30', [[1,2],[2,1],[3,1],[4,1],[10,1],[11,3],[12,2],[8,1],[7,1],[5,1]]],
@@ -214,6 +216,14 @@ if (!Array.isArray(S.orders) || S.orders.some(o => !o || !Array.isArray(o.items)
 if (!Array.isArray(S.cart)) S.cart = [];
 S.cart = S.cart.filter(c => c && P[c.pid - 1] && c.qty > 0).map(c => ({pid: c.pid, qty: Math.floor(c.qty), checked: c.checked === true, store: (SM[c.store] && (P[c.pid - 1].real || P[c.pid - 1].p[c.store] != null)) ? c.store : best(c.pid).s.id}));
 if (!S.orders) S.orders = [];
+
+window.saveCustomDish = value => {
+ if (DISHES.some(d => d.custom)) { toast('Можно сохранить только одно своё блюдо'); return false; }
+ if (!value || !Array.isArray(value.ingredients) || !value.title || !value.recipe) return false;
+ const dish={id:7,n:String(value.title).slice(0,100),e:'🍽️',t:'Свой рецепт',i:[],custom:true,recipe:String(value.recipe).slice(0,3000),rawIngredients:value.ingredients.slice(0,20),offers:value.offers.slice(0,20)};
+ DISHES.push(dish);save('gd_custom_dish',dish);R.menu();toast('Блюдо сохранено');return true;
+};
+window.deleteCustomDish = () => { const i=DISHES.findIndex(d=>d.custom);if(i<0)return;const id=DISHES[i].id;DISHES.splice(i,1);S.dishes=S.dishes.filter(x=>x!==id);save('gd_custom_dish',null);R.menu(); };
 
 /* ================= Корзина ================= */
 const cartCount = () => S.cart.length;
@@ -342,16 +352,18 @@ const R = {
       <div class="card sum" style="margin-top:6px"><div class="ic">₽</div><div class="t"><b style="font-size:19px">Итого</b></div><div class="v">${orderTotal(o)}</div></div>
       <div class="bar"><button class="btn" data-act="repeat" data-arg="${i}">🛒 Добавить в корзину снова</button></div>`;
   },
-  menu() { window.renderReactScreen('menu', {dishes: DISHES.map(d => ({...d, ingredients:d.i.map(([pid,qty])=>({id:pid,qty,name:P[pid-1].n,emoji:P[pid-1].e,store:best(pid).s.n,price:rub(best(pid).price*qty)}))})), selected: S.dishes.slice()}); },
+  menu() { window.renderReactScreen('menu', {dishes: DISHES.map(d => ({...d, ingredients:d.custom ? d.rawIngredients.map((name,i)=>({id:i,qty:1,name,emoji:'🛒',store:d.offers?.[i]?.store || 'Выберите товар',price:d.offers?.[i] ? rub(d.offers[i].price) : 'Цена неизвестна'})) : d.i.map(([pid,qty])=>({id:pid,qty,name:P[pid-1].n,emoji:P[pid-1].e,store:best(pid).s.n,price:rub(best(pid).price*qty)}))})), selected: S.dishes.slice()}); },
   menulist() {
     const map = {};
     S.dishes.forEach(id => DISHES.find(d => d.id === id).i.forEach(([pid, q]) => map[pid] = (map[pid] || 0) + q));
     const items = Object.entries(map).map(([pid, q]) => ({pid: +pid, q, o: best(+pid)}));
     const total = items.reduce((s, x) => s + x.o.price * x.q, 0);
+    const custom = S.dishes.map(id=>DISHES.find(d=>d.id===id)).filter(d=>d?.custom);
     $('#menulistBody').innerHTML = `
       <div class="hint" style="margin:2px 4px 12px;font-size:15px">${S.dishes.map(id => DISHES.find(d => d.id === id).e + ' ' + DISHES.find(d => d.id === id).n).join(' · ')}</div>
       ${items.map(x => `<div class="line" data-go="product" data-arg="${x.pid}" style="cursor:pointer"><div class="th">${pic(P[x.pid - 1])}</div><div class="inf"><div class="nm">${P[x.pid - 1].n}</div><div class="meta">${sb(x.o.s.id)} ${x.o.s.n} · 📍 ${x.o.min} мин</div></div><div class="pr" style="align-self:center"><small>×${x.q}</small>${rub(x.o.price * x.q)}</div></div>`).join('')}
-      <div class="card sum"><div class="ic">₽</div><div class="t"><b style="font-size:19px">Итого</b>по лучшим ценам</div><div class="v">${rub(total)}</div></div>
+      ${custom.map(d=>`<div class="lbl">${esc(d.n)} · ИНГРЕДИЕНТЫ</div>${d.rawIngredients.map((name,i)=>`<div class="line"><div class="inf"><div class="nm">${esc(name)}</div><div class="meta">${d.offers?.[i] ? esc(d.offers[i].name)+' · '+esc(d.offers[i].store) : 'Товар не выбран'}</div></div><div class="pr">${d.offers?.[i] ? rub(d.offers[i].price) : 'Цена неизвестна'}</div></div>`).join('')}`).join('')}
+      <div class="card sum"><div class="ic">₽</div><div class="t"><b style="font-size:19px">Итого</b>${custom.length?'Макетные товары; свой рецепт отдельно':'по лучшим ценам'}</div><div class="v">${rub(total)}</div></div>
       <div class="bar"><button class="btn" data-act="addMenu">🛒 Добавить всё в корзину</button></div>`;
   },
   stores() { window.renderReactScreen('stores', {stores: STORES.map(s => ({...s, logo: STORE_PNG[s.id], min: minutes(s.id)}))}); },
@@ -723,7 +735,7 @@ function show(id) {
 function go(id, a) { stack.push(id); arg[id] = a; show(id); }
 let storeScrollPosition = 0;
 window.openStoreProduct = product => { storeScrollPosition = window.scrollY; go('storeProduct', product); };
-function back() { const contact = document.querySelector('.feedback-dialog[open]'); if (contact) { contact.close(); return; } const dialog = document.querySelector('.dish-dialog[open]'); if (dialog) { dialog.dispatchEvent(new Event('cancel', {cancelable:true})); return; } if (stack.length > 1) { const previous = stack.pop(); if (previous === 'storeProduct' && stack[stack.length - 1] === 'store') { $$('.screen').forEach(s => s.classList.toggle('on', s.id === 'store')); refreshBadges(); window.scrollTo(0, storeScrollPosition); if (tg && tg.BackButton) { try { stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide(); } catch(e){} } } else show(stack[stack.length - 1]); } }
+function back() { const recipeDialog = document.querySelector('.recipe-dialog[open]'); if (recipeDialog) { recipeDialog.close(); return; } const zoom = document.querySelector('.photo-zoom[open]'); if (zoom) { zoom.close(); return; } const contact = document.querySelector('.feedback-dialog[open]'); if (contact) { contact.close(); return; } const dialog = document.querySelector('.dish-dialog[open]'); if (dialog) { dialog.dispatchEvent(new Event('cancel', {cancelable:true})); return; } if (stack.length > 1) { const previous = stack.pop(); if (previous === 'storeProduct' && stack[stack.length - 1] === 'store') { $$('.screen').forEach(s => s.classList.toggle('on', s.id === 'store')); refreshBadges(); window.scrollTo(0, storeScrollPosition); if (tg && tg.BackButton) { try { stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide(); } catch(e){} } } else show(stack[stack.length - 1]); } }
 function goRoot(id) { stack = [id]; show(id); }
 if (tg && tg.BackButton) { try { tg.BackButton.onClick(back); } catch(e){} }
 
@@ -788,7 +800,7 @@ function act(name, a) {
   else if (name === 'buildMenu') { if (S.dishes.length) go('menulist'); }
   else if (name === 'addMenu') {
     const map = {}; S.dishes.forEach(id => DISHES.find(d => d.id === id).i.forEach(([pid, q]) => map[pid] = (map[pid] || 0) + q));
-    Object.entries(map).forEach(([pid, q]) => add(+pid, null, q, true)); toast('Продукты добавлены в корзину'); go('cart');
+    Object.entries(map).forEach(([pid, q]) => add(+pid, null, q, true)); const customOffers=S.dishes.map(id=>DISHES.find(d=>d.id===id)).filter(d=>d?.custom).flatMap(d=>d.offers || []).filter(Boolean); customOffers.forEach(window.addRealProduct); toast(customOffers.length || Object.keys(map).length ? 'Выбранные продукты добавлены в корзину' : 'Выберите товары для ингредиентов'); if (S.cart.length) go('cart');
   }
   else if (name === 'onb') showOnboarding(true);
   else if (name === 'subscribe') toast('Подписка скоро появится 🙂');
@@ -863,7 +875,7 @@ function showFeedback() {
   feedbackShown=true;
   const dialog=document.createElement('dialog'); dialog.className='feedback-dialog';
   dialog.setAttribute('aria-labelledby','feedback-title'); dialog.setAttribute('aria-describedby','feedback-description');
-  dialog.innerHTML='<button type="button" class="feedback-close" aria-label="Закрыть">×</button><div class="feedback-kicker">На связи</div><h2 id="feedback-title">Свяжитесь с нами</h2><p id="feedback-description">Готовы ответить на ваши вопросы, обсудить предложения и сотрудничество с бизнесом.</p><div class="feedback-heading">Выберите удобный способ</div><div class="feedback-links"><a href="mailto:gdedeshevle.support@gmail.com"><span class="feedback-icon" aria-hidden="true">@</span><span><b>Электронная почта</b><small>gdedeshevle.support@gmail.com</small></span><i aria-hidden="true">↗</i></a><a href="https://t.me/vlaaddiikk" target="_blank" rel="noopener noreferrer"><span class="feedback-icon" aria-hidden="true">↗</span><span><b>Telegram</b><small>@vlaaddiikk</small></span><i aria-hidden="true">↗</i></a></div>';
+  dialog.innerHTML='<button type="button" class="feedback-close" aria-label="Закрыть"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="feedback-kicker">На связи</div><h2 id="feedback-title">Свяжитесь с нами</h2><p id="feedback-description">Готовы ответить на ваши вопросы, обсудить предложения и сотрудничество с бизнесом.</p><div class="feedback-heading">Выберите удобный способ</div><div class="feedback-links"><a href="mailto:gdedeshevle.support@gmail.com"><span class="feedback-icon" aria-hidden="true">@</span><span><b>Электронная почта</b><small>gdedeshevle.support@gmail.com</small></span><i aria-hidden="true">↗</i></a><a href="https://t.me/vlaaddiikk" target="_blank" rel="noopener noreferrer"><span class="feedback-icon" aria-hidden="true">↗</span><span><b>Telegram</b><small>@vlaaddiikk</small></span><i aria-hidden="true">↗</i></a></div>';
   const previousFocus=document.activeElement, marker='feedback-'+Date.now();
   document.body.appendChild(dialog);
   history.pushState({...history.state,gdeFeedbackDialog:marker},'');
