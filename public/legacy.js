@@ -203,13 +203,16 @@ const persist = () => { save('gd_loc', S.loc); save('gd_extra', S.extra); save('
 
 /* ================= Логика «цена + расстояние» ================= */
 function offers(pid, loc = S.loc) {
-  const p = P[pid - 1], m = allLocs()[loc].m, mn = id => (m[id] != null ? m[id] : 10);
+  const p = P[pid - 1], mn = id => storeMinutes(id, loc);
   return STORES.filter(s => p.p[s.id] != null)
-    .map(s => ({s, price: p.p[s.id], min: mn(s.id), score: p.p[s.id] + mn(s.id) * TIME_COST}))
+    .map(s => ({s, price: p.p[s.id], min: mn(s.id), score: p.p[s.id] + (mn(s.id) ?? 0) * TIME_COST}))
     .sort((a, b) => a.score - b.score);
 }
 const best = (pid, loc) => offers(pid, loc)[0];
-const minutes = sid => { const v = allLocs()[S.loc].m[sid]; return v != null ? v : 10; };
+let distanceStores = [];
+const storeMinutes = (sid, loc = S.loc) => { const point = allLocs()[loc]; if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return null; const distances = distanceStores.filter(s => s.chain === sid).map(s => distM(point, s)); return distances.length ? walkMin(Math.min(...distances)) : null; };
+const minutes = sid => storeMinutes(sid);
+const minutesText = min => min == null ? 'Расстояние неизвестно' : `≈ ${min} мин пешком`;
 const price = (pid, sid) => P[pid - 1].p[sid];
 
 if (!Array.isArray(S.orders) || S.orders.some(o => !o || !Array.isArray(o.items))) S.orders = null;
@@ -287,7 +290,7 @@ function snackCard(pid) {
     <div class="pimg">${pic(p)}</div>
     <div class="pn">${p.s}</div><div class="pp">${rub(o.price)}</div>
     <div class="ps">${sb(o.s.id)} ${o.s.n}</div>
-    <div class="pf"><span>📍 ${o.min} мин</span><button type="button" class="plus" onclick="return plusTap(this,event)" data-add="${pid}" data-store="${o.s.id}" aria-label="В корзину">${PLUS}</button></div></div>`;
+    <div class="pf"><span>📍 ${minutesText(o.min)}</span><button type="button" class="plus" onclick="return plusTap(this,event)" data-add="${pid}" data-store="${o.s.id}" aria-label="В корзину">${PLUS}</button></div></div>`;
 }
 function gridCard(pid, sid) {
   const p = P[pid - 1], o = sid ? {s: SM[sid], price: price(pid, sid), min: minutes(sid)} : best(pid);
@@ -295,7 +298,7 @@ function gridCard(pid, sid) {
     <div class="pimg">${pic(p)}</div>
     <div class="pn" style="font-size:15px">${p.n}</div><div class="pp">${rub(o.price)}</div>
     <div class="ps">${sb(o.s.id)} ${o.s.n}</div>
-    <div class="pf"><span>📍 ${o.min} мин</span><button type="button" class="plus" onclick="return plusTap(this,event)" data-add="${pid}" data-store="${o.s.id}" aria-label="В корзину">${PLUS}</button></div></div>`;
+    <div class="pf"><span>📍 ${minutesText(o.min)}</span><button type="button" class="plus" onclick="return plusTap(this,event)" data-add="${pid}" data-store="${o.s.id}" aria-label="В корзину">${PLUS}</button></div></div>`;
 }
 const userName = () => S.name || (tgUser && tgUser.first_name) || 'Гость';
 const userTag = () => tgUser && tgUser.username ? '@' + tgUser.username : '';
@@ -361,7 +364,7 @@ const R = {
     const custom = S.dishes.map(id=>DISHES.find(d=>d.id===id)).filter(d=>d?.custom);
     $('#menulistBody').innerHTML = `
       <div class="hint" style="margin:2px 4px 12px;font-size:15px">${S.dishes.map(id => DISHES.find(d => d.id === id).e + ' ' + DISHES.find(d => d.id === id).n).join(' · ')}</div>
-      ${items.map(x => `<div class="line" data-go="product" data-arg="${x.pid}" style="cursor:pointer"><div class="th">${pic(P[x.pid - 1])}</div><div class="inf"><div class="nm">${P[x.pid - 1].n}</div><div class="meta">${sb(x.o.s.id)} ${x.o.s.n} · 📍 ${x.o.min} мин</div></div><div class="pr" style="align-self:center"><small>×${x.q}</small>${rub(x.o.price * x.q)}</div></div>`).join('')}
+      ${items.map(x => `<div class="line" data-go="product" data-arg="${x.pid}" style="cursor:pointer"><div class="th">${pic(P[x.pid - 1])}</div><div class="inf"><div class="nm">${P[x.pid - 1].n}</div><div class="meta">${sb(x.o.s.id)} ${x.o.s.n} · 📍 ${minutesText(x.o.min)}</div></div><div class="pr" style="align-self:center"><small>×${x.q}</small>${rub(x.o.price * x.q)}</div></div>`).join('')}
       ${custom.map(d=>`<div class="lbl">${esc(d.n)} · ИНГРЕДИЕНТЫ</div>${d.rawIngredients.map((name,i)=>`<div class="line"><div class="inf"><div class="nm">${esc(name)}</div><div class="meta">${d.offers?.[i] ? esc(d.offers[i].name)+' · '+esc(d.offers[i].store) : 'Товар не выбран'}</div></div><div class="pr">${d.offers?.[i] ? rub(d.offers[i].price) : 'Цена неизвестна'}</div></div>`).join('')}`).join('')}
       <div class="card sum"><div class="ic">₽</div><div class="t"><b style="font-size:19px">Итого</b>${custom.length?'Макетные товары; свой рецепт отдельно':'по лучшим ценам'}</div><div class="v">${rub(total)}</div></div>
       <div class="bar"><button class="btn" data-act="addMenu">🛒 Добавить всё в корзину</button></div>`;
@@ -370,7 +373,7 @@ const R = {
   store(sid) {
     $('#storeTitle').textContent = SM[sid].n;
     $('#storeBody').innerHTML = `
-      <div class="card" style="display:flex;align-items:center;gap:14px;padding:14px">${sb(sid, 'm')}<div style="font-size:17px;font-weight:600;flex:1">${SM[sid].n}${sid === 'yar' ? '' : `<div class="hint" style="margin:2px 0 0">📍 ${minutes(sid)} мин от вас</div>`}</div></div>
+      <div class="card" style="display:flex;align-items:center;gap:14px;padding:14px">${sb(sid, 'm')}<div style="font-size:17px;font-weight:600;flex:1">${SM[sid].n}<div class="hint" style="margin:2px 0 0">📍 ${minutesText(minutes(sid))}</div></div></div>
       ${['chi','fix'].includes(sid) ? '<p style="font-size:12px;color:#fff;margin:10px 2px">Товары для визуального эффекта, без парсинга.</p>' : ''}
       <label class="search" style="margin-top:12px;height:50px">🔎<input id="sq" placeholder="Найти в магазине" autocomplete="off" data-sid="${sid}"></label>
       <div class="hrow chipsrow" id="scats" style="margin-top:6px"></div>
@@ -398,7 +401,7 @@ const R = {
       <div class="hint" style="margin:0 2px;font-size:15px">${p.d}</div>
       ${nutHTML(pid)}
       <div class="lbl">СРАВНЕНИЕ ЦЕН</div>
-      ${off.map((x, i) => `<button class="cmp ${x.s.id === sel ? 'sel' : ''}" data-sel-store="${x.s.id}">${sb(x.s.id, 'm')}<div class="n">${x.s.n}${i === 0 ? '<span class="tag">выгоднее всего</span>' : ''}<small>📍 ${x.min} мин${x.price > lowest ? ' · на ' + rub(x.price - lowest) + ' дороже минимума' : ''}</small></div><div class="p">${rub(x.price)}</div></button>`).join('')}
+      ${off.map((x, i) => `<button class="cmp ${x.s.id === sel ? 'sel' : ''}" data-sel-store="${x.s.id}">${sb(x.s.id, 'm')}<div class="n">${x.s.n}${i === 0 ? '<span class="tag">выгоднее всего</span>' : ''}<small>📍 ${minutesText(x.min)}${x.price > lowest ? ' · на ' + rub(x.price - lowest) + ' дороже минимума' : ''}</small></div><div class="p">${rub(x.price)}</div></button>`).join('')}
       <div class="hint">Лучший вариант считаем по цене и расстоянию: ${TIME_COST} ₽ за каждую минуту в пути.</div>
       <div class="bar"><button class="btn" data-act="productBtn" data-arg="${pid}">${label}</button></div>`;
   },
@@ -735,7 +738,7 @@ function show(id) {
 function go(id, a) { stack.push(id); arg[id] = a; show(id); }
 let storeScrollPosition = 0;
 window.openStoreProduct = product => { storeScrollPosition = window.scrollY; go('storeProduct', product); };
-function back() { const recipeDialog = document.querySelector('.recipe-dialog[open]'); if (recipeDialog) { recipeDialog.close(); return; } const zoom = document.querySelector('.photo-zoom[open]'); if (zoom) { zoom.close(); return; } const contact = document.querySelector('.feedback-dialog[open]'); if (contact) { contact.close(); return; } const dialog = document.querySelector('.dish-dialog[open]'); if (dialog) { dialog.dispatchEvent(new Event('cancel', {cancelable:true})); return; } if (stack.length > 1) { const previous = stack.pop(); if (previous === 'storeProduct' && stack[stack.length - 1] === 'store') { $$('.screen').forEach(s => s.classList.toggle('on', s.id === 'store')); refreshBadges(); window.scrollTo(0, storeScrollPosition); if (tg && tg.BackButton) { try { stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide(); } catch(e){} } } else show(stack[stack.length - 1]); } }
+function back() { const recipeDialog = document.querySelector('.recipe-dialog[open]'); if (recipeDialog) { recipeDialog.close(); return; } const zoom = document.querySelector('.photo-zoom[open]'); if (zoom) { zoom.close(); return; } const contact = document.querySelector('.feedback-dialog[open]'); if (contact) { return; } const dialog = document.querySelector('.dish-dialog[open]'); if (dialog) { dialog.dispatchEvent(new Event('cancel', {cancelable:true})); return; } if (stack.length > 1) { const previous = stack.pop(); if (previous === 'storeProduct' && stack[stack.length - 1] === 'store') { $$('.screen').forEach(s => s.classList.toggle('on', s.id === 'store')); refreshBadges(); window.scrollTo(0, storeScrollPosition); if (tg && tg.BackButton) { try { stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide(); } catch(e){} } } else show(stack[stack.length - 1]); } }
 function goRoot(id) { stack = [id]; show(id); }
 if (tg && tg.BackButton) { try { tg.BackButton.onClick(back); } catch(e){} }
 
@@ -788,6 +791,7 @@ document.addEventListener('input', e => {
 });
 
 function act(name, a) {
+  if (name === 'contact') { showFeedback(true); return; }
   if (name === 'saveName') { const v = ($('#nameInp').value || '').trim(); S.name = v || null; persist(); toast('Сохранено'); back(); }
   else if (name === 'autoLoc') locateMe(() => go('findstore'));
   else if (name === 'myloc') locateMe(() => loadStores(true));
@@ -869,8 +873,8 @@ function showOnboarding(force) {
 }
 /* ================= Старт ================= */
 let feedbackTimer, feedbackShown=false;
-function showFeedback() {
-  if (feedbackShown || document.hidden) return;
+function showFeedback(manual = false) {
+  if ((!manual && feedbackShown) || document.hidden) return;
   if (document.querySelector('dialog[open]') || document.getElementById('onb') && !document.getElementById('onb').hidden) { feedbackTimer=setTimeout(showFeedback,1000); return; }
   feedbackShown=true;
   const dialog=document.createElement('dialog'); dialog.className='feedback-dialog';
@@ -879,12 +883,13 @@ function showFeedback() {
   const previousFocus=document.activeElement, marker='feedback-'+Date.now();
   document.body.appendChild(dialog);
   history.pushState({...history.state,gdeFeedbackDialog:marker},'');
-  const onBack=()=>dialog.close(); window.addEventListener('popstate',onBack);
+  const onBack=()=>{ if (dialog.open) history.pushState({...history.state,gdeFeedbackDialog:marker},''); }; window.addEventListener('popstate',onBack);
   dialog.addEventListener('close',()=>{window.removeEventListener('popstate',onBack);if(history.state?.gdeFeedbackDialog===marker)history.back();dialog.remove();if(previousFocus?.isConnected)previousFocus.focus();},{once:true});
   dialog.querySelector('.feedback-close').onclick=()=>dialog.close();
-  dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});
+  dialog.addEventListener('cancel',e=>e.preventDefault());
   dialog.showModal();
 }
+fetchStores().then(stores => { distanceStores = stores; if (document.getElementById('stores')?.classList.contains('on')) R.stores(); });
 const startFeedbackTimer=()=>{ if (feedbackTimer) return; let remaining=40000, started=Date.now();
   const schedule=()=>{started=Date.now();feedbackTimer=setTimeout(showFeedback,remaining)};
   document.addEventListener('visibilitychange',()=>{if(feedbackShown)return;if(document.hidden){clearTimeout(feedbackTimer);remaining=Math.max(0,remaining-(Date.now()-started));}else if(remaining>0)schedule();else showFeedback();});

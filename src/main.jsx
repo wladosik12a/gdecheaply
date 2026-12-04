@@ -25,6 +25,7 @@ function Profile({ name, tag, avatar, themes }) {
     <div className="card list" style={{ marginTop: 14 }}>
       <button className="rowb" data-go="editprofile"><em>✏️</em>Редактировать профиль<b>›</b></button>
       <button className="rowb" data-go="settings"><em>⚙️</em>Настройки<b>›</b></button>
+      <button className="rowb" data-act="contact"><em>✉️</em>Связаться<b>›</b></button>
       <button className="rowb" data-go="about"><em>ℹ️</em>О приложении<b>›</b></button>
     </div>
     <Themes html={themes} /><Footer />
@@ -114,7 +115,7 @@ function Location({ locations, selected, center }) {
 }
 function Menu({dishes,selected}) {return <><DishConveyor dishes={dishes} selected={selected}/><div className="bar" style={{position:'static'}}><button className="btn" disabled={!selected.length} data-act="buildMenu">Составить список продуктов</button></div></>;}
 function Stores({stores}) {
- return <div className="grid2">{stores.map(s => <button key={s.id} className="card" data-go="store" data-arg={s.id} style={{padding:'22px 10px',display:'flex',flexDirection:'column',alignItems:'center',gap:12,fontSize:17,fontWeight:600,textAlign:'center'}}><img className="sb l" src={s.logo} alt={s.n} draggable="false" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.style.display='none';e.currentTarget.nextSibling.style.display='grid'}}/><span className="sb l" style={{display:'none',background:s.c,placeItems:'center',color:'#fff'}}>{s.l}</span>{s.n}{s.id !== 'yar' && <span style={{fontSize:13,color:'var(--mut)',fontWeight:500}}>📍 {s.min} мин</span>}</button>)}</div>;
+ return <div className="grid2">{stores.map(s => <button key={s.id} className="card" data-go="store" data-arg={s.id} style={{padding:'22px 10px',display:'flex',flexDirection:'column',alignItems:'center',gap:12,fontSize:17,fontWeight:600,textAlign:'center'}}><img className="sb l" src={s.logo} alt={s.n} draggable="false" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.style.display='none';e.currentTarget.nextSibling.style.display='grid'}}/><span className="sb l" style={{display:'none',background:s.c,placeItems:'center',color:'#fff'}}>{s.l}</span>{s.n}<span style={{fontSize:13,color:'var(--mut)',fontWeight:500}}>📍 {s.min == null ? 'Расстояние неизвестно' : `≈ ${s.min} мин пешком`}</span></button>)}</div>;
 }
 
 function History({orders}) {
